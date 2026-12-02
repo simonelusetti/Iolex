@@ -13,7 +13,7 @@ from torch.nn.utils.rnn import pad_sequence
 from torch.utils.data import DataLoader
 from transformers import PreTrainedTokenizerBase
 
-from .encoders import canonical_family, resolve_tokenizer
+from .models import canonical_family, resolve_tokenizer
 
 PAD_TAG = "-100"
 BEIR_SETS = ("scifact", "nfcorpus", "fiqa")

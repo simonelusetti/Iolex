@@ -33,7 +33,7 @@ def main(cfg: DictConfig) -> None:
         from src.train import train_selector
         train_selector(cfg)
     elif stage == "train_tagger":
-        from src.tagger import train_tagger
+        from src.train import train_tagger
         train_tagger(cfg)
     elif stage == "preservation":
         from src.evaluate import eval_preservation
