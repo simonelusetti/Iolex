@@ -53,16 +53,24 @@ def soft_rank(
     scores: torch.Tensor,
     attn: torch.Tensor,
     tau: float,
+    rank_input: str = "standardized",
 ) -> torch.Tensor:
+    """rank_input: "standardized" (per-sentence z-scores, the current method) or
+    "sigmoid" (sigma(s), the submitted paper's formula p_ij = sigma((sigma(s_i) - sigma(s_j)) / tau))."""
     attn = attn.float()
     scores = scores.masked_fill(attn == 0, 0.0)
+    if rank_input == "sigmoid":
+        return _pairwise_rank(torch.sigmoid(scores), attn, tau)
 
     denom = attn.sum(dim=1, keepdim=True).clamp(min=1.0)
     mean = (scores * attn).sum(dim=1, keepdim=True) / denom
     var = (((scores - mean) ** 2) * attn).sum(dim=1, keepdim=True) / denom
     std = torch.sqrt(var + 1e-6)
     scores = (scores - mean) / std
+    return _pairwise_rank(scores, attn, tau)
 
+
+def _pairwise_rank(scores: torch.Tensor, attn: torch.Tensor, tau: float) -> torch.Tensor:
     diff = scores.unsqueeze(2) - scores.unsqueeze(1)
 
     p = torch.sigmoid((-diff) / tau)
@@ -145,6 +153,10 @@ class RationaleSelectorModel(nn.Module):
             raise ValueError(f"unknown model.selector.unit {self.unit!r}")
 
         self.tau_rank = float(selector_cfg.get("tau_rank", 0.05))
+        # Input of the pairwise soft rank: "standardized" (default) or "sigmoid",
+        # the submitted paper's sigma(s). Not in the base config, so it enters the
+        # signature only of runs passing +model.selector.rank_input=sigmoid.
+        self.rank_input = str(selector_cfg.get("rank_input", "standardized"))
         self.tau_gate = float(selector_cfg.get("tau_gate", 0.2))
 
     def _rank(
@@ -177,11 +189,11 @@ class RationaleSelectorModel(nn.Module):
             scores = self.selector(emb_rep, rho_per_example)
             scores = scores.masked_fill(attn_rep_for_rank == 0, 0.0)
 
-            ranks = soft_rank(scores, attn_rep_for_rank, tau=self.tau_rank).view(R, B, L)
+            ranks = soft_rank(scores, attn_rep_for_rank, tau=self.tau_rank, rank_input=self.rank_input).view(R, B, L)
         else:
             scores = self.selector(emb)
             scores = scores.masked_fill(attn_f == 0, 0.0)
-            shared_ranks = soft_rank(scores, attn_f, tau=self.tau_rank)
+            shared_ranks = soft_rank(scores, attn_f, tau=self.tau_rank, rank_input=self.rank_input)
             ranks = shared_ranks.unsqueeze(0).expand(R, -1, -1)
 
         return ranks

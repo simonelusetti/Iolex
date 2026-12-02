@@ -127,6 +127,8 @@ def variant_suffix(cfg) -> str:
     /tau-rank<x>, /tau-gate<x> -- model.selector.tau_rank / tau_gate other than
         the defaults 0.05 / 0.2 (the temperature sensitivity analysis), e.g.
         "sbert/mean/tau-rank0.0125".
+    /sigmoid-rank -- model.selector.rank_input=sigmoid: the soft rank compares
+        sigma(s) (the submitted paper's formula) instead of standardised scores.
     """
     from omegaconf import OmegaConf
 
@@ -149,6 +151,8 @@ def variant_suffix(cfg) -> str:
         tau = float(OmegaConf.select(cfg, f"model.selector.{key}", default=default))
         if tau != default:
             suffix += f"/{key.replace('_', '-')}{tau:g}"
+    if OmegaConf.select(cfg, "model.selector.rank_input", default="standardized") == "sigmoid":
+        suffix += "/sigmoid-rank"
     return suffix
 
 

@@ -1,0 +1,92 @@
+# Single Hydra configuration for "No Checked Baggage" (AAAI)
+# Run any stage via: python run.py stage=<stage> [overrides...]
+
+hydra:
+  job:
+    chdir: false
+  run:
+    dir: .
+  output_subdir: null
+
+stage: train_selector   # train_selector | train_tagger | preservation | transfer | figures
+
+paths:
+  cache_dir: data/cache
+  output_dir: outputs
+
+encoder:
+  family: sbert         # sbert | e5 | pythia
+  name: null            # null -> canonical HF checkpoint for family
+  pooling: null         # null -> mean (sbert, e5) or last (pythia)
+
+selector:
+  hidden: null          # null -> 4 * d_model // 3
+  dropout: 0.1
+  condition_on_rho: true
+  tau_rank: 0.05
+  tau_gate: 0.2
+  keep_special: false   # set true for e5/beir_queries and pythia/pile_causal
+  keep_nonword: null    # null -> true for e5, false otherwise
+  keep_last: null       # null -> true for pythia, false otherwise
+
+data:
+  dataset: stsb         # stsb | conll2003 | wikiann | conll2000 | movie_rationales | beir_queries | pile_causal
+  max_length: 512       # 128 for pile_causal
+  shuffle: false        # true for pile_causal
+  rebuild: false
+
+train:
+  epochs: 10            # 15 for pythia on pile_causal
+  batch_size: 16        # 8 for pythia
+  num_workers: 2
+  lr: 1e-3              # 3e-4 for pythia on pile_causal
+  weight_decay: 1e-2
+  betas: [0.9, 0.999]
+  grad_clip: null       # 1.0 for pythia on pile_causal
+  objective: cosine     # cosine | next_token_kl
+  sweep_range: [0.1, 1.0, 10]
+  rhos_per_step: 3
+  tag: default          # subfolder tag (use e.g. no_rho, tau_rank_0.0125 for ablations)
+
+tagger:
+  dataset: conll2003
+  hidden: 256
+  dropout: 0.1
+  epochs: 10
+  batch_size: 64
+  lr: 1e-3
+  weight_decay: 1e-2
+  betas: [0.9, 0.999]
+
+prunepert:
+  sigma: 0.1
+  num_samples: 100
+  depth_frac: 0.625     # 5/8 of transformer layers (4/6 sbert, 8/12 e5, 15/24 pythia)
+  epochs: null          # null -> 10 (sbert, e5), 15 (pythia)
+  batch_size: null      # null -> 64 (sbert), 16 (e5), 8 (pythia)
+  lr: null              # null -> 1e-3 (sbert, e5), 3e-4 (pythia)
+  grad_clip: null       # null -> None (sbert, e5), 1.0 (pythia)
+
+eval:
+  task: sbert           # sbert | e5 | pythia (used by preservation)
+  transfer_target: beir # beir | stsb | pile (used by transfer; encoder comes from encoder.family)
+  transfer_sources: [stsb, wikiann, conll2003, conll2000, movie_rationales]
+  mask: hard            # hard | soft (hard binary top-k default; soft = training mask z)
+  rhos: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]
+  seeds: [0, 1, 2]
+  random_draws: 3
+  random_seed: 314
+  batch_size: 64        # 8 recommended for pythia
+  doc_batch_size: 64
+  beir_datasets: [scifact, nfcorpus, fiqa]
+  methods: [selector, prunepert, pos, tfidf, stopwords, entities, random]
+  selector_tag: default # matches train.tag when loading checkpoints
+  grounding_rho: 0.8
+  bootstrap_reps: 10000
+  bootstrap_seed: 0
+
+runtime:
+  seed: 0
+  device: cuda          # cuda | cpu (auto-falls back to cpu if cuda unavailable)
+  threads: 4
+  tf32: true
